@@ -35,28 +35,43 @@ class BudgetRepository(
 
     fun observeAllCategories(): Flow<List<Category>> = categoryDao.observeAll()
 
-    fun observeTransactions(startMillis: Long, endMillis: Long): Flow<List<TransactionWithCategory>> =
-        transactionDao.observeInRange(startMillis, endMillis)
+    fun observeTransactions(startMillis: Long, endMillis: Long, isExpense: Int): Flow<List<TransactionWithCategory>> =
+        transactionDao.observeInRange(startMillis, endMillis, isExpense)
 
-    fun searchTransactions(keyword: String, accountType: String, isExpense: Int): Flow<List<TransactionWithCategory>> =
-        transactionDao.search(keyword.trim(), accountType, isExpense)
+    fun searchTransactions(
+        keyword: String,
+        accountType: String,
+        isExpense: Int,
+        startMillis: Long = -1L,
+        endMillis: Long = -1L,
+    ): Flow<List<TransactionWithCategory>> =
+        transactionDao.search(keyword.trim(), accountType, isExpense, startMillis, endMillis)
+
+    fun observeSum(isExpense: Boolean, startMillis: Long, endMillis: Long): Flow<Long> =
+        transactionDao.observeSum(isExpense, startMillis, endMillis)
 
     fun observeSum(isExpense: Boolean, month: YearMonth): Flow<Long> =
-        transactionDao.observeSum(
+        observeSum(
             isExpense,
             com.example.budget.util.DateRange.monthStartMillis(month),
             com.example.budget.util.DateRange.monthEndMillis(month),
         )
+
+    fun observeCategoryTotals(isExpense: Boolean, startMillis: Long, endMillis: Long): Flow<List<CategoryTotal>> =
+        transactionDao.observeCategoryTotals(isExpense, startMillis, endMillis)
 
     fun observeCategoryTotals(isExpense: Boolean, month: YearMonth): Flow<List<CategoryTotal>> =
-        transactionDao.observeCategoryTotals(
+        observeCategoryTotals(
             isExpense,
             com.example.budget.util.DateRange.monthStartMillis(month),
             com.example.budget.util.DateRange.monthEndMillis(month),
         )
 
+    fun observeAccountTotals(isExpense: Boolean, startMillis: Long, endMillis: Long): Flow<List<AccountTotal>> =
+        transactionDao.observeAccountTotals(isExpense, startMillis, endMillis)
+
     fun observeAccountTotals(isExpense: Boolean, month: YearMonth): Flow<List<AccountTotal>> =
-        transactionDao.observeAccountTotals(
+        observeAccountTotals(
             isExpense,
             com.example.budget.util.DateRange.monthStartMillis(month),
             com.example.budget.util.DateRange.monthEndMillis(month),

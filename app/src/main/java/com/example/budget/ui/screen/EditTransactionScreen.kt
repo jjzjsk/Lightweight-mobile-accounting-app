@@ -48,6 +48,9 @@ import com.example.budget.data.Transaction
 import com.example.budget.util.DateRange
 import com.example.budget.util.Money
 
+private val QuickAmounts = listOf("2.5", "8", "10")
+private val QuickNotes = listOf("早饭", "中饭", "晚饭")
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EditTransactionScreen(
@@ -147,6 +150,19 @@ fun EditTransactionScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                QuickAmounts.forEach { amount ->
+                    FilterChip(
+                        selected = amountText.trim() == amount,
+                        onClick = { amountText = amount; errorText = null },
+                        label = { Text("¥$amount") },
+                    )
+                }
+            }
+
             Text("账户", style = MaterialTheme.typography.labelLarge)
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 AccountType.entries.forEachIndexed { index, type ->
@@ -185,6 +201,19 @@ fun EditTransactionScreen(
                 supportingText = { Text("${note.length}/100") },
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                QuickNotes.forEach { preset ->
+                    FilterChip(
+                        selected = note == preset,
+                        onClick = { note = preset },
+                        label = { Text(preset) },
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
             Button(

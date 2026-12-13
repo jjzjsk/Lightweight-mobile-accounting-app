@@ -16,10 +16,11 @@ interface TransactionDao {
         FROM transactions t
         JOIN categories c ON c.id = t.category_id
         WHERE t.date BETWEEN :startMillis AND :endMillis
+          AND (:isExpense = -1 OR t.is_expense = :isExpense)
         ORDER BY t.date DESC, t.id DESC
         """,
     )
-    fun observeInRange(startMillis: Long, endMillis: Long): Flow<List<TransactionWithCategory>>
+    fun observeInRange(startMillis: Long, endMillis: Long, isExpense: Int): Flow<List<TransactionWithCategory>>
 
     @Query(
         """
@@ -29,10 +30,18 @@ interface TransactionDao {
         WHERE (:keyword = '' OR t.note LIKE '%' || :keyword || '%' OR c.name LIKE '%' || :keyword || '%')
           AND (:accountType = '' OR t.account_type = :accountType)
           AND (:isExpense = -1 OR t.is_expense = :isExpense)
+          AND (:startMillis = -1 OR t.date >= :startMillis)
+          AND (:endMillis = -1 OR t.date <= :endMillis)
         ORDER BY t.date DESC, t.id DESC
         """,
     )
-    fun search(keyword: String, accountType: String, isExpense: Int): Flow<List<TransactionWithCategory>>
+    fun search(
+        keyword: String,
+        accountType: String,
+        isExpense: Int,
+        startMillis: Long,
+        endMillis: Long,
+    ): Flow<List<TransactionWithCategory>>
 
     @Query(
         """

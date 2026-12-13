@@ -14,22 +14,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,72 +43,149 @@ import androidx.compose.ui.unit.dp
 import com.example.budget.data.AccountType
 import com.example.budget.data.CategoryTotal
 import com.example.budget.data.TransactionWithCategory
+import com.example.budget.ui.HomeListType
+import com.example.budget.ui.HomePeriod
 import com.example.budget.ui.MonthSummary
 import com.example.budget.util.DateRange
 import com.example.budget.util.Money
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
-    monthLabel: String,
+    period: HomePeriod,
+    periodLabel: String,
     summary: MonthSummary,
     transactions: List<TransactionWithCategory>,
     categoryTotals: List<CategoryTotal>,
     isExpenseTab: Boolean,
+    homeListType: HomeListType,
+    listState: LazyListState,
+    onPeriodChange: (HomePeriod) -> Unit,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onTabChange: (Boolean) -> Unit,
+    onHomeListTypeChange: (HomeListType) -> Unit,
     onTransactionClick: (TransactionWithCategory) -> Unit,
     contentPadding: PaddingValues,
 ) {
     val totalCents = categoryTotals.sumOf { it.totalCents }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            MonthHeader(monthLabel, onPreviousMonth, onNextMonth)
-        }
-        item {
-            SummaryCard(summary)
-        }
-        item {
-            TabRow(selectedTabIndex = if (isExpenseTab) 0 else 1) {
-                Tab(selected = isExpenseTab, onClick = { onTabChange(true) }, text = { Text("支出") })
-                Tab(selected = !isExpenseTab, onClick = { onTabChange(false) }, text = { Text("收入") })
-            }
-        }
-        if (categoryTotals.isNotEmpty()) {
+    val listTitle = when (period) {
+        HomePeriod.TODAY -> "今日账目（${transactions.size} 笔）"
+        HomePeriod.LAST_7_DAYS -> "近 7 天账目（${transactions.size} 笔）"
+        HomePeriod.MONTH -> "本月账目（${transactions.size} 笔）"
+    }
+    val emptyMessage = when (period) {
+        HomePeriod.TODAY -> "今天还没有记账，点右下角的 + 记一笔"
+        HomePeriod.LAST_7_DAYS -> "最近一周还没有记账，点右下角的 + 记一笔"
+        HomePeriod.MONTH -> "还没有记账，点右下角的 + 记第一笔"
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(contentPadding)) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
+        ) {
             item {
-                CategoryBreakdownCard(categoryTotals, totalCents)
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                ) {
+                    HomePeriod.entries.forEachIndexed { index, item ->
+                        SegmentedButton(
+                            selected = period == item,
+                            onClick = { onPeriodChange(item) },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = HomePeriod.entries.size,
+                            ),
+                        ) { Text(item.label) }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
             }
-        }
-        item {
-            Text(
-                text = "本月账目（${transactions.size} 笔）",
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-        }
-        if (transactions.isEmpty()) {
+            item {
+                if (period == HomePeriod.MONTH) {
+                    MonthHeader(periodLabel, onPreviousMonth, onNextMonth)
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = periodLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            item {
+                SummaryCard(summary)
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+            item {
+                TabRow(selectedTabIndex = if (isExpenseTab) 0 else 1) {
+                    Tab(
+                        selected = isExpenseTab,
+                        onClick = { onTabChange(true) },
+                        text = { Text("支出占比") },
+                    )
+                    Tab(
+                        selected = !isExpenseTab,
+                        onClick = { onTabChange(false) },
+                        text = { Text("收入占比") },
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+            if (categoryTotals.isNotEmpty()) {
+                item {
+                    CategoryBreakdownCard(categoryTotals, totalCents)
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+            }
+            item {
+                TabRow(selectedTabIndex = HomeListType.entries.indexOf(homeListType)) {
+                    HomeListType.entries.forEach { type ->
+                        Tab(
+                            selected = homeListType == type,
+                            onClick = { onHomeListTypeChange(type) },
+                            text = { Text(type.label) },
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
             item {
                 Text(
-                    text = "还没有记账，点右下角的 + 记第一笔",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
+                    text = listTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
-        } else {
-            items(transactions, key = { it.transaction.id }) { item ->
-                TransactionRow(
-                    item = item,
-                    onClick = { onTransactionClick(item) },
-                    modifier = Modifier.padding(end = 72.dp),
-                )
+            if (transactions.isEmpty()) {
+                item {
+                    Text(
+                        text = when (homeListType) {
+                            HomeListType.ALL -> emptyMessage
+                            HomeListType.EXPENSE -> "这个时间段没有支出记录"
+                            HomeListType.INCOME -> "这个时间段没有收入记录"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
+                    )
+                }
+            } else {
+                items(transactions, key = { it.transaction.id }) { item ->
+                    TransactionRow(
+                        item = item,
+                        onClick = { onTransactionClick(item) },
+                    )
+                }
             }
         }
-        item { Spacer(modifier = Modifier.height(72.dp)) }
     }
 }
 
@@ -224,7 +305,7 @@ fun TransactionRow(
             .padding(horizontal = 16.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(text = item.categoryIcon, style = MaterialTheme.typography.titleMedium)
@@ -247,10 +328,13 @@ fun TransactionRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            Spacer(modifier = Modifier.width(12.dp))
             Text(
                 text = (if (t.isExpense) "-" else "+") + "¥" + Money.format(t.amountCents),
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (t.isExpense) MaterialTheme.colorScheme.error else Color(0xFF2E6B4F),
+                maxLines = 1,
+                softWrap = false,
             )
         }
         HorizontalDivider()

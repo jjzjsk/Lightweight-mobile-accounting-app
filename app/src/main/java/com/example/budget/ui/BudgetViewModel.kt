@@ -25,6 +25,25 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 
+enum class HomePeriod(val label: String) {
+    TODAY("今天"),
+    LAST_7_DAYS("最近一周"),
+    MONTH("按月"),
+}
+
+enum class SearchDateFilter(val label: String) {
+    ALL("全部时间"),
+    TODAY("今天"),
+    LAST_7_DAYS("最近一周"),
+    THIS_MONTH("本月"),
+}
+
+enum class HomeListType(val label: String, val isExpense: Int) {
+    ALL("总账目", -1),
+    EXPENSE("支出", 1),
+    INCOME("收入", 0),
+}
+
 data class MonthSummary(
     val incomeCents: Long = 0,
     val expenseCents: Long = 0,
@@ -41,11 +60,17 @@ data class BackupState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class BudgetViewModel(private val repository: BudgetRepository) : ViewModel() {
 
+    private val _homePeriod = MutableStateFlow(HomePeriod.MONTH)
+    val homePeriod: StateFlow<HomePeriod> = _homePeriod.asStateFlow()
+
     private val _month = MutableStateFlow(DateRange.currentMonth())
     val month: StateFlow<YearMonth> = _month.asStateFlow()
 
     private val _isExpenseTab = MutableStateFlow(true)
     val isExpenseTab: StateFlow<Boolean> = _isExpenseTab.asStateFlow()
+
+    private val _homeListType = MutableStateFlow(HomeListType.ALL)
+    val homeListType: StateFlow<HomeListType> = _homeListType.asStateFlow()
 
     private val _searchKeyword = MutableStateFlow("")
     val searchKeyword: StateFlow<String> = _searchKeyword.asStateFlow()
@@ -55,6 +80,9 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel() {
 
     private val _searchIsExpense = MutableStateFlow(-1)
     val searchIsExpense: StateFlow<Int> = _searchIsExpense.asStateFlow()
+
+    private val _searchDateFilter = MutableStateFlow(SearchDateFilter.ALL)
+    val searchDateFilter: StateFlow<SearchDateFilter> = _searchDateFilter.asStateFlow()
 
     private val _backupState = MutableStateFlow(BackupState())
     val backupState: StateFlow<BackupState> = _backupState.asStateFlow()
@@ -71,44 +99,61 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel() {
         .observeAllCategories()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val monthTransactions: StateFlow<List<TransactionWithCategory>> = _month
-        .flatMapLatest { repository.observeTransactions(DateRange.monthStartMillis(it), DateRange.monthEndMillis(it)) }
+    private val homeRange = combine(_homePeriod, _month) { period, month ->
+        rangeFor(period, month)
+    }
+
+    val monthTransactions: StateFlow<List<TransactionWithCategory>> = combine(
+        homeRange,
+        _homeListType,
+    ) { range, listType -> Triple(range.first, range.second, listType.isExpense) }
+        .flatMapLatest { (start, end, isExpense) -> repository.observeTransactions(start, end, isExpense) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val summary: StateFlow<MonthSummary> = _month
-        .flatMapLatest { month ->
+    val summary: StateFlow<MonthSummary> = homeRange
+        .flatMapLatest { (start, end) ->
             combine(
-                repository.observeSum(false, month),
-                repository.observeSum(true, month),
+                repository.observeSum(false, start, end),
+                repository.observeSum(true, start, end),
             ) { income, expense -> MonthSummary(income, expense) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MonthSummary())
 
-    val categoryTotals: StateFlow<List<CategoryTotal>> = combine(_month, _isExpenseTab) { month, isExpense ->
-        month to isExpense
-    }.flatMapLatest { (month, isExpense) ->
-        repository.observeCategoryTotals(isExpense, month)
+    val categoryTotals: StateFlow<List<CategoryTotal>> = combine(homeRange, _isExpenseTab) { range, isExpense ->
+        range to isExpense
+    }.flatMapLatest { (range, isExpense) ->
+        repository.observeCategoryTotals(isExpense, range.first, range.second)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val accountTotals: StateFlow<List<AccountTotal>> = combine(_month, _isExpenseTab) { month, isExpense ->
-        month to isExpense
-    }.flatMapLatest { (month, isExpense) ->
-        repository.observeAccountTotals(isExpense, month)
+    val accountTotals: StateFlow<List<AccountTotal>> = combine(homeRange, _isExpenseTab) { range, isExpense ->
+        range to isExpense
+    }.flatMapLatest { (range, isExpense) ->
+        repository.observeAccountTotals(isExpense, range.first, range.second)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val searchResults: StateFlow<List<TransactionWithCategory>> = combine(
         _searchKeyword,
         _searchAccount,
         _searchIsExpense,
-    ) { keyword, account, isExpense -> Triple(keyword, account, isExpense) }
-        .flatMapLatest { (keyword, account, isExpense) ->
-            repository.searchTransactions(keyword, account, isExpense)
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        _searchDateFilter,
+    ) { keyword, account, isExpense, dateFilter ->
+        SearchQueryParams(keyword, account, isExpense, dateFilter)
+    }.flatMapLatest { params ->
+        val (startMillis, endMillis) = searchRangeFor(params.dateFilter)
+        repository.searchTransactions(
+            params.keyword,
+            params.account,
+            params.isExpense,
+            startMillis,
+            endMillis,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
         viewModelScope.launch { repository.seedDefaultCategoriesIfNeeded() }
     }
+
+    fun setHomePeriod(period: HomePeriod) { _homePeriod.value = period }
 
     fun previousMonth() { _month.value = _month.value.minusMonths(1) }
 
@@ -118,17 +163,45 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel() {
 
     fun setExpenseTab(isExpense: Boolean) { _isExpenseTab.value = isExpense }
 
+    fun setHomeListType(type: HomeListType) { _homeListType.value = type }
+
     fun setSearchKeyword(value: String) { _searchKeyword.value = value }
 
     fun setSearchAccount(value: String) { _searchAccount.value = value }
 
     fun setSearchIsExpense(value: Int) { _searchIsExpense.value = value }
 
+    fun setSearchDateFilter(value: SearchDateFilter) { _searchDateFilter.value = value }
+
     fun resetSearchFilters() {
         _searchKeyword.value = ""
         _searchAccount.value = ""
         _searchIsExpense.value = -1
+        _searchDateFilter.value = SearchDateFilter.ALL
     }
+
+    private fun rangeFor(period: HomePeriod, month: YearMonth): Pair<Long, Long> = when (period) {
+        HomePeriod.TODAY -> DateRange.todayRangeMillis()
+        HomePeriod.LAST_7_DAYS -> DateRange.lastSevenDaysRangeMillis()
+        HomePeriod.MONTH -> DateRange.monthStartMillis(month) to DateRange.monthEndMillis(month)
+    }
+
+    private fun searchRangeFor(filter: SearchDateFilter): Pair<Long, Long> = when (filter) {
+        SearchDateFilter.ALL -> -1L to -1L
+        SearchDateFilter.TODAY -> DateRange.todayRangeMillis()
+        SearchDateFilter.LAST_7_DAYS -> DateRange.lastSevenDaysRangeMillis()
+        SearchDateFilter.THIS_MONTH -> {
+            val current = DateRange.currentMonth()
+            DateRange.monthStartMillis(current) to DateRange.monthEndMillis(current)
+        }
+    }
+
+    private data class SearchQueryParams(
+        val keyword: String,
+        val account: String,
+        val isExpense: Int,
+        val dateFilter: SearchDateFilter,
+    )
 
     fun saveTransaction(
         existing: Transaction?,

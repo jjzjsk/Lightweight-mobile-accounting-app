@@ -50,4 +50,11 @@ class MoneyTest {
             assertEquals("round trip for $input", input, Money.formatPlain(cents!!))
         }
     }
+
+    @Test
+    fun quickAmountsParseCorrectly() {
+        assertEquals(250L, Money.parseToCents("2.5"))
+        assertEquals(800L, Money.parseToCents("8"))
+        assertEquals(1000L, Money.parseToCents("10"))
+    }
 }
